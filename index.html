@@ -167,7 +167,8 @@ function lock(code, onOpen) {
 function hingeDoor(hx, hy, hz, w, h, rotY, openDelta, m) {
   const p = new THREE.Group(); p.position.set(hx, hy, hz); p.rotation.y = rotY; scene.add(p);
   const d = new THREE.Mesh(new THREE.BoxGeometry(w, h, .05), m); d.position.set(w / 2, h / 2, 0); p.add(d); solids.push(d);
-  return () => { if (!p.userData.open) { p.userData.open = true; tween(p.rotation, 'y', rotY + openDelta, 1.2); } };
+  const open = () => { if (!p.userData.open) { p.userData.open = true; tween(p.rotation, 'y', rotY + openDelta, 1.2); } };
+  open.door = d; return open; // door mesh: parent for a lock mounted on the door
 }
 
 // ---------- street ----------
@@ -266,17 +267,44 @@ B(-7, 5, 14.8, 15, -14, -3, mat.roof); B(-7, -2.6, 14.8, 15, -3, .1, mat.roof); 
 B(-7.1, 5.1, 15, 16, -.1, .1, mat.ext); B(-7.1, -7, 15, 16, -14, .1, mat.ext);
 B(5, 5.1, 15, 16, -14, .1, mat.ext); B(-7.1, 5.1, 15, 16, -14.1, -14, mat.ext);
 
-// ---------- 계단실 (penthouse, y15~17.6) ----------
-// arrive heading +x: 신발장 ahead, door on the left (back wall z=-3) → roof terrace
-B(-2.7, 2.1, 15, 17.6, -.1, .1, mat.wall); B(2, 2.1, 15, 17.6, -3.1, -.1, mat.wall);
-B(.5, .7, 15, 17.6, -3.1, -3, mat.wall); B(1.6, 2.1, 15, 17.6, -3.1, -3, mat.wall); B(.7, 1.6, 17.1, 17.6, -3.1, -3, mat.wall);
-B(-2.7, 2.1, 17.6, 17.8, -3.1, -.1, mat.wall);
+// ---------- 계단실 (penthouse x 0.5~3.6, y15~17.6) ----------
+// arrive heading +x; on the left (back wall z=-3): door → 신발장 → 생수/쌀국수 박스
+B(-2.7, 3.7, 15, 17.6, -.1, .1, mat.wall); B(3.6, 3.7, 15, 17.6, -3.1, -.1, mat.wall);
+B(.5, .6, 15, 17.6, -3.1, -3, mat.wall); B(1.5, 3.7, 15, 17.6, -3.1, -3, mat.wall); B(.6, 1.5, 17.1, 17.6, -3.1, -3, mat.wall);
+B(-2.7, 3.7, 17.6, 17.8, -3.1, -.1, mat.wall);
 B(.5, .55, 15, 16, -1.5, -.1, mat.metal); // 난간
-lamp(.8, 17.3, -1.5);
-const shoeTex = tex(256, 256, (g, w, h) => { g.fillStyle = '#8a6a48'; g.fillRect(0, 0, w, h); g.strokeStyle = '#5a442e'; g.lineWidth = 4; for (let i = 0; i < 4; i++) g.strokeRect(i * 64 + 4, 4, 56, h - 8); g.fillStyle = '#ddd'; for (let i = 0; i < 4; i++) g.fillRect(i * 64 + 52, 120, 4, 20); });
-B(1.6, 2, 15, 16.2, -2.6, -.6, [mat.wood, M(0xffffff, { map: shoeTex }), mat.wood, mat.wood, mat.wood, mat.wood]); // 신발장 (faces -x)
-const openRoof = hingeDoor(.7, 15, -3.05, .9, 2.1, 0, Math.PI / 2, mat.doorM);
-keypad(1.85, 16.3, -3, 0, DIGITS, lock(CODES.roof, () => { openRoof(); setStep(3); }));
+lamp(1.8, 17.3, -1.5);
+const openRoof = hingeDoor(.6, 15, -3.05, .9, 2.1, 0, Math.PI / 2, mat.doorM);
+keypad(.3, 1.3 - 1.05, .025, 0, DIGITS, lock(CODES.roof, () => { openRoof(); setStep(3); }), { parent: openRoof.door }); // lock on the door
+
+// 신발장: open rack x[1.55,2.75], full of shoes
+B(1.55, 2.75, 15, 16.6, -3, -2.6, mat.wood).visible = false; // one collider for the whole rack
+const rack = { solid: false };
+B(1.55, 2.75, 15, 16.6, -3, -2.98, mat.wood, rack); B(1.55, 1.58, 15, 16.6, -3, -2.6, mat.wood, rack); B(2.72, 2.75, 15, 16.6, -3, -2.6, mat.wood, rack);
+const shoeGeo = new THREE.BoxGeometry(.085, .08, .26), shoeMats = [0xf2f2f2, 0x222222, 0x7a7a7a, 0x223355, 0xaa2b2b, 0xd8c6a5, 0x6b4a2f].map(c => M(c));
+for (let f = 0; f < 5; f++) {
+  const y = 15.02 + f * .32;
+  B(1.58, 2.72, y, y + .02, -2.98, -2.6, mat.wood, rack);
+  for (let k = 0; k < 5; k++) for (const dx of [0, .095]) {
+    const sh = new THREE.Mesh(shoeGeo, shoeMats[(f * 3 + k * 5) % shoeMats.length]);
+    sh.position.set(1.65 + k * .215 + dx, y + .06, -2.78); scene.add(sh);
+  }
+}
+B(1.55, 2.75, 16.6, 16.62, -3, -2.6, mat.wood, rack); // top board
+
+// 생수 / 쌀국수 박스 (right of the rack)
+const waterTex = tex(256, 256, (g, w, h) => {
+  g.fillStyle = '#d7ecf8'; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 3; k++) { g.fillStyle = '#9ccbe8'; g.fillRect(14 + k * 80, 40, 68, 210); g.fillStyle = '#2b6cb0'; g.fillRect(36 + k * 80, 14, 24, 28); }
+  g.fillStyle = '#1f5fa8'; g.fillRect(0, 110, w, 60); g.fillStyle = '#fff'; g.font = `bold 40px ${FONT}`; g.textAlign = 'center'; g.fillText('생수 2L×6', w / 2, 154);
+});
+const noodleTex = tex(256, 192, (g, w, h) => {
+  g.fillStyle = '#c9a06a'; g.fillRect(0, 0, w, h); g.fillStyle = '#b32020'; g.textAlign = 'center';
+  g.font = `bold 64px ${FONT}`; g.fillText('쌀국수', w / 2, 100); g.font = `28px ${FONT}`; g.fillText('30개입', w / 2, 150);
+});
+const water = front(waterTex, M(0xb9dcf0)), noodle = front(noodleTex, M(0xc9a06a));
+B(2.8, 3.14, 15, 15.32, -3, -2.75, water); B(2.8, 3.14, 15.32, 15.64, -3, -2.75, water);
+B(3.17, 3.57, 15, 15.3, -3, -2.65, noodle); B(3.17, 3.57, 15.3, 15.6, -3, -2.65, noodle); B(3.2, 3.54, 15.6, 15.92, -3, -2.75, water);
 
 // ---------- 옥탑방 (exit heading -z → door on the right, wall x=2.6 facing -x) ----------
 B(2.6, 2.7, 15, 17.6, -4.55, -3.5, mat.house); B(2.6, 2.7, 15, 17.6, -9, -5.45, mat.house); B(2.6, 2.7, 17.1, 17.6, -5.45, -4.55, mat.house);
