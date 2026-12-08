@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>신우팰리스 - 집에 가는 길</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:"Malgun Gothic",system-ui,sans-serif}
+  canvas{display:block;touch-action:none}
+  body{touch-action:none;user-select:none;-webkit-user-select:none}
+  #stick{position:fixed;left:30px;bottom:30px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.15);border:2px solid rgba(255,255,255,.4);display:none;pointer-events:none}
+  #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.55)}
+  @media (pointer:coarse){#hud{font-size:12px;padding:6px 10px;max-width:60vw}.pc{display:none}}
+  @media (pointer:fine){.mobile{display:none}}
+  #hud{position:fixed;left:16px;top:16px;color:#fff;background:rgba(0,0,0,.55);padding:10px 14px;border-radius:8px;font-size:14px;line-height:1.6;pointer-events:none;max-width:340px}
+  #hud b{color:#ffd76a}
+  #cross{position:fixed;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}
+  #cross.on{background:#ffd76a;transform:scale(1.6)}
+  #input{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);color:#fff;font-size:22px;letter-spacing:6px;background:rgba(0,0,0,.55);padding:6px 18px;border-radius:8px;pointer-events:none;min-height:30px;display:none}
+  #toast{position:fixed;left:50%;top:22%;transform:translateX(-50%);color:#fff;font-size:20px;background:rgba(0,0,0,.6);padding:8px 18px;border-radius:8px;pointer-events:none;opacity:0;transition:opacity .3s}
+  .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;background:rgba(0,0,0,.6);text-align:center;gap:14px}
+  .overlay h1{margin:0;font-size:34px}
+  #start{cursor:pointer}
+  #photo{display:none;background:rgba(0,0,0,.85)}
+  #photo .frame{width:min(80vw,900px);aspect-ratio:4/3;background:#222;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+  #photo img{width:100%;height:100%;object-fit:cover}
+  #photo .ph{font-size:48px;line-height:1.4}
+  #photo .ph small{font-size:16px;color:#aaa}
+  #photo button{font-size:16px;padding:8px 20px;border:0;border-radius:6px;cursor:pointer}
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="hud"></div>
+<div id="cross"></div>
+<div id="input"></div>
+<div id="toast"></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="start" class="overlay">
+  <h1>신우팰리스</h1>
+  <div>터치/클릭해서 시작</div>
+  <div class="mobile" style="font-size:14px;color:#ccc">왼쪽 아래 조이스틱: 이동 · 오른쪽 드래그: 시점<br>버튼은 손가락으로 직접 탭</div>
+  <div class="pc" style="font-size:14px;color:#ccc">WASD / 방향키: 이동 · 마우스: 시점 · Shift: 달리기<br>가운데 점을 버튼에 맞추고 클릭: 누르기 · ESC: 일시정지</div>
+</div>
+<div id="photo" class="overlay">
+  <div class="frame">
+    <img src="home.jpg" alt="" onload="this.nextElementSibling.remove()" onerror="this.remove()">
+    <div class="ph">🏠<br>우리 집<br><small>home.jpg 파일을 index.html 옆에 넣으면 이 자리에 사진이 뜹니다</small></div>
+  </div>
+  <button onclick="location.reload()">처음부터</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// 도어락 비밀번호 ('B' = 호출(종) 버튼)
+const CODES = { front: 'B7777', roof: '131812*', home: '261208*' };
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xa9d2ff);
+scene.fog = new THREE.Fog(0xa9d2ff, 60, 200);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
+camera.rotation.order = 'YXZ';
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+scene.add(new THREE.HemisphereLight(0xffffff, 0x666655, 1.6));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2); sun.position.set(15, 40, 25); scene.add(sun);
+const lamp = (x, y, z, i = 6, parent = scene) => { const l = new THREE.PointLight(0xfff0d8, i, 8, 1.2); l.position.set(x, y, z); parent.add(l); return l; };
+
+// ---------- helpers ----------
+const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...o });
+const tex = (w, h, draw) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+};
+const FONT = '"Malgun Gothic", sans-serif';
+const front = (map, side) => [side, side, side, side, M(0xffffff, { map }), side]; // texture on +z face
+
+const solids = [], buttons = [];
+function B(x1, x2, y1, y2, z1, z2, mat, { solid = true, parent = scene } = {}) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(x2 - x1, y2 - y1, z2 - z1), mat);
+  m.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
+  parent.add(m); if (solid) solids.push(m); return m;
+}
+
+const mat = {
+  ground: M(0x8c8c88), road: M(0x38383b), walk: M(0xb7aea3), wall: M(0xece8df), ext: M(0xd8cdbd),
+  granite: M(0x353538, { roughness: .4 }), dark: M(0x1d1d20), floor: M(0xbdb5a8), stair: M(0xa39a8c),
+  metal: M(0xb9bec4, { metalness: .6, roughness: .35 }), roof: M(0x6f9a78), wood: M(0x8a6a48),
+  house: M(0xf1ede4), glass: M(0x9cc3d6, { transparent: true, opacity: .35, roughness: .1 }), doorM: M(0x5b4636),
+};
+
+// tiny tween
+const tweens = [];
+const tween = (o, k, to, d = 1) => tweens.push({ o, k, from: o[k], to, t: 0, d });
+
+// audio
+let ac;
+function beep(f = 880, d = .07, delay = 0) {
+  ac ??= new AudioContext();
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + delay;
+  o.frequency.value = f; g.gain.value = .08; o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d);
+}
+const okSound = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, .12, i * .12));
+const badSound = () => [300, 300].forEach((f, i) => beep(f, .15, i * .2));
+
+// ---------- HUD ----------
+const $ = id => document.getElementById(id);
+const STEPS = [
+  '네일앤숨 오른쪽 도어락: <b>종</b> 누르고 비밀번호',
+  '들어가서 <b>오른쪽 대각선</b> 엘리베이터 → <b>5</b>층',
+  '계단으로 올라가서 신발장 옆 <b>왼쪽 문</b> 도어락',
+  '옥탑에서 <b>오른쪽 문</b> 도어락',
+  '도착! 🏠',
+];
+let step = 0;
+const setStep = n => { step = Math.max(step, n); $('hud').innerHTML = `<b>신우팰리스</b> 옥탑방 가는 길<br>${STEPS.map((s, i) => (i < step ? '✔ ' : i === step ? '▶ ' : '· ') + s).join('<br>')}`; };
+setStep(0);
+let toastT;
+const toast = s => { $('toast').textContent = s; $('toast').style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => $('toast').style.opacity = 0, 1500); };
+
+// ---------- keypads ----------
+const keyMats = {};
+const keyMat = k => keyMats[k] ??= (() => {
+  const map = tex(64, 64, g => {
+    g.fillStyle = '#10161c'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#bfe3ff';
+    g.font = `bold 38px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(k === 'B' ? '🔔' : k, 32, 35);
+  });
+  return M(0xffffff, { map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .35, roughness: .4 });
+})();
+
+function keypad(x, y, z, rotY, keys, onKey, { cols = 3, parent = scene } = {}) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY; parent.add(g);
+  const s = .065, gap = .014, rows = Math.ceil(keys.length / cols);
+  const W = cols * (s + gap) + .04, H = rows * (s + gap) + .05;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(W, H, .03), mat.dark); base.position.z = .015; g.add(base);
+  keys.forEach((k, i) => {
+    if (!k) return;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(s, s, .015), keyMat(k));
+    b.position.set((i % cols - (cols - 1) / 2) * (s + gap), ((rows - 1) / 2 - Math.floor(i / cols)) * (s + gap), .035);
+    b.userData = { key: k, onKey }; g.add(b); buttons.push(b);
+  });
+}
+const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+
+// returns onKey handler: opens when the typed sequence ends with code
+function lock(code, onOpen) {
+  let buf = '';
+  return k => {
+    buf = k === 'B' ? 'B' : buf + k;
+    $('input').style.display = 'block';
+    $('input').textContent = buf.replace('B', '🔔').replace(/[^🔔]/gu, '●');
+    if (buf.endsWith(code)) { buf = ''; okSound(); toast('철컥 — 열렸습니다'); onOpen(); }
+    else if (k === '*' || k === '#' || buf.length > 12) { buf = ''; badSound(); toast('비밀번호가 틀렸습니다'); }
+    else return;
+    setTimeout(() => { $('input').style.display = 'none'; }, 800);
+  };
+}
+
+function hingeDoor(hx, hy, hz, w, h, rotY, openDelta, m) {
+  const p = new THREE.Group(); p.position.set(hx, hy, hz); p.rotation.y = rotY; scene.add(p);
+  const d = new THREE.Mesh(new THREE.BoxGeometry(w, h, .05), m); d.position.set(w / 2, h / 2, 0); p.add(d); solids.push(d);
+  return () => { if (!p.userData.open) { p.userData.open = true; tween(p.rotation, 'y', rotY + openDelta, 1.2); } };
+}
+
+// ---------- street ----------
+B(-80, 80, -1, 0, -80, 80, mat.ground);
+B(-80, 80, 0, .01, 0.1, 5, mat.walk, { solid: false });
+B(-80, 80, 0, .01, 5, 13, mat.road, { solid: false });
+for (let i = 0; i < 16; i++) { // 길 건너편 / 옆 건물
+  const h = 8 + ((i * 37) % 13), x = -60 + i * 8;
+  B(x, x + 7, 0, h, 16, 24, M([0xc9b9a5, 0xb3b8bd, 0xd6c8b0, 0xa8a199][i % 4]));
+}
+B(-15, -7.1, 0, 12, -14, 0, M(0xbfb3a1)); B(5.1, 13, 0, 18, -14, 0, M(0xb0b4b8));
+
+// ---------- 신우팰리스 facade ----------
+const blinds = tex(256, 256, (g, w, h) => { g.fillStyle = '#8cc7b6'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,.28)'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 3); });
+B(-7, -6.4, 0, 3, -.1, .1, mat.granite);
+B(-6.4, -1.0, .05, 2.6, -.05, .05, front(blinds, M(0x8cc7b6)));
+B(-6.4, -1.0, 2.6, 3, -.1, .1, mat.dark); B(-6.4, -1.0, 0, .05, -.1, .1, mat.dark);
+B(-3.75, -3.65, 0, 2.6, -.08, .08, mat.dark);
+B(-1.0, 0, 0, 3, -.1, .1, mat.granite);           // 도어락 붙은 기둥
+B(0, 1.2, 2.2, 3, -.1, .1, mat.granite);          // 현관문 위
+B(1.2, 5, 0, 3, -.1, .1, mat.ext);
+
+// awning "네일앤숨"
+const awnTex = tex(1024, 224, (g, w) => {
+  g.fillStyle = '#7b4a44'; g.fillRect(0, 0, w, 224); g.fillStyle = '#fff'; g.textAlign = 'center';
+  g.font = `bold 100px ${FONT}`; g.fillText('네 일 앤 숨', w / 2, 118); g.font = `36px ${FONT}`; g.fillText('Nail shop', w / 2, 175);
+});
+const awning = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.4, .06), front(awnTex, M(0x7b4a44)));
+awning.position.set(-3.7, 2.72, .42); awning.rotation.x = -.6; scene.add(awning);
+
+// building sign "신우팰리스"
+const signTex = tex(512, 112, (g, w, h) => {
+  g.fillStyle = '#1f2f4a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f5e6b8'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `bold 70px ${FONT}`; g.fillText('신우팰리스', w / 2, h / 2 + 4);
+});
+B(1.6, 4.4, 2.25, 2.85, .1, .16, front(signTex, M(0x1f2f4a)), { solid: false });
+
+// upper facade with windows
+const winTex = tex(512, 512, (g, w) => {
+  g.fillStyle = '#d8cdbd'; g.fillRect(0, 0, w, w);
+  for (let f = 0; f < 4; f++) {
+    g.fillStyle = '#c4b8a6'; g.fillRect(0, f * 128 + 122, w, 6);
+    for (const x of [30, 150, 290, 400]) { g.fillStyle = '#eee'; g.fillRect(x - 4, f * 128 + 26, 88, 78); g.fillStyle = '#3d5566'; g.fillRect(x, f * 128 + 30, 80, 70); }
+  }
+});
+B(-7, 5, 3, 15, -.1, .1, front(winTex, mat.ext));
+B(-7.1, -7, 0, 15, -14, .1, mat.ext); B(5, 5.1, 0, 15, -14, .1, mat.ext); B(-7.1, 5.1, 0, 15, -14.1, -14, mat.ext);
+
+// front door (glass) + keypad on the pillar right of 네일앤숨
+const openFront = hingeDoor(0, 0, 0, 1.2, 2.2, 0, Math.PI / 2, mat.glass);
+keypad(-.35, 1.35, .1, 0, [...DIGITS, '', 'B', ''], lock(CODES.front, () => { openFront(); setStep(1); }));
+
+// ---------- 1F lobby (x -0.6~2.0, z -1.5~0) ----------
+B(-.6, 2.1, 0, .02, -1.5, 0, mat.floor);
+B(-.6, 2.1, 3, 3.2, -1.5, -.1, mat.wall);
+B(-.7, -.6, 0, 15, -5, -.1, mat.wall); B(-.7, 2.1, 0, 15, -5.1, -5, mat.wall); B(2, 2.1, 0, 15, -5, -.1, mat.wall);
+B(-.6, -.4, 1, 1.6, -1.4, -.6, mat.metal); // 우편함
+lamp(.7, 2.7, -.8);
+
+// elevator: door faces the entrance (front wall z -1.6~-1.5), car behind it x 0.6~2.0, z -3.0~-1.5
+// shaft front wall with openings x[0.8,1.8] at 1F(y0) and 5F(y12); x<0.6 part is lobby back wall up to 5F
+B(-.6, .6, 0, 12, -1.6, -1.5, mat.wall);
+B(.5, .8, 0, 15, -1.6, -1.5, mat.metal); B(1.8, 2, 0, 15, -1.6, -1.5, mat.metal);
+B(.8, 1.8, 2.2, 12, -1.6, -1.5, mat.metal); B(.8, 1.8, 14.2, 15, -1.6, -1.5, mat.metal);
+B(.5, .6, 0, 15, -3.1, -1.6, mat.wall); B(.5, 2, 0, 15, -3.1, -3, mat.wall); // shaft side/back
+// landing doors slide right into the wall
+const landing = { 0: B(.8, 1.8, 0, 2.2, -1.58, -1.52, mat.metal), 12: B(.8, 1.8, 12, 14.2, -1.58, -1.52, mat.metal) };
+landing[0].position.x = 2.3; // 1층 문 열린 상태로 시작
+const setLanding = (y, open) => tween(landing[y].position, 'x', open ? 2.3 : 1.3, .8);
+
+// elevator car (group moves in y; children use world x/z)
+const car = new THREE.Group(); scene.add(car);
+const cm = M(0xc9cdd2, { metalness: .5, roughness: .3 }), cp = { parent: car };
+B(.6, 2, -.1, 0, -3, -1.5, mat.dark, cp); B(.6, 2, 0, 2.4, -3, -2.9, cm, cp);
+B(.6, .7, 0, 2.4, -2.9, -1.6, cm, cp); B(1.9, 2, 0, 2.4, -2.9, -1.6, cm, cp); B(.6, 2, 2.4, 2.5, -3, -1.6, mat.wall, cp);
+lamp(1.3, 2.2, -2.3, 4, car);
+let carTarget = 0, carDelay = 0, carMoving = false;
+function callCar(y) {
+  if (carMoving || car.position.y === y) return;
+  setLanding(car.position.y, false); carTarget = y; carDelay = 1; carMoving = true; toast(`${y ? 5 : 1}층으로 이동합니다`);
+}
+keypad(1.9, 1.25, -1.9, -Math.PI / 2, ['5', '1'], k => callCar(k === '5' ? 12 : 0), { cols: 1, parent: car });
+
+// ---------- 5F (hall z -1.5~0, stairs x -0.6~0.5 going back) ----------
+B(-.6, .5, 11.8, 12, -5, -.1, mat.floor); B(.5, 2.1, 11.8, 12, -1.5, -.1, mat.floor);
+lamp(1.3, 14.6, -.8);
+for (let i = 0; i < 15; i++) B(-.6, .5, 12, 12.2 + i * .2, -1.25 - i * .25, -1 - i * .25, mat.stair); // 계단 → y15
+
+// roof slab (y15) with stair hole x[-0.6,0.5] z[-4.75,-1]
+B(-7, 5, 14.8, 15, -14, -4.75, mat.roof); B(-7, 5, 14.8, 15, -1, .1, mat.roof);
+B(-7, -.6, 14.8, 15, -4.75, -1, mat.roof); B(.5, 5, 14.8, 15, -4.75, -1, mat.roof);
+B(-7.1, 5.1, 15, 16, -.1, .1, mat.ext); B(-7.1, -7, 15, 16, -14, .1, mat.ext);
+B(5, 5.1, 15, 16, -14, .1, mat.ext); B(-7.1, 5.1, 15, 16, -14.1, -14, mat.ext);
+
+// ---------- 계단실 (penthouse, y15~17.6) ----------
+B(-.7, -.6, 15, 17.6, -5.95, -1, mat.wall); B(-.7, -.6, 15, 17.6, -8, -6.85, mat.wall); B(-.7, -.6, 17.1, 17.6, -6.85, -5.95, mat.wall);
+B(2, 2.1, 15, 17.6, -8, -1, mat.wall); B(-.7, 2.1, 15, 17.6, -1.1, -1, mat.wall); B(-.7, 2.1, 15, 17.6, -8.1, -8, mat.wall);
+B(-.7, 2.1, 17.6, 17.8, -8.1, -1, mat.wall);
+B(.5, .55, 15, 16, -4.5, -1, mat.metal); // 계단 난간
+lamp(.7, 17.3, -5);
+// 신발장 (front faces -x)
+const shoeTex = tex(256, 256, (g, w, h) => { g.fillStyle = '#8a6a48'; g.fillRect(0, 0, w, h); g.strokeStyle = '#5a442e'; g.lineWidth = 4; for (let i = 0; i < 4; i++) g.strokeRect(i * 64 + 4, 4, 56, h - 8); g.fillStyle = '#ddd'; for (let i = 0; i < 4; i++) g.fillRect(i * 64 + 52, 120, 4, 20); });
+B(1.5, 2, 15, 16.9, -7.9, -5.6, [mat.wood, M(0xffffff, { map: shoeTex }), mat.wood, mat.wood, mat.wood, mat.wood]);
+const openRoof = hingeDoor(-.65, 15, -5.95, .9, 2.1, Math.PI / 2, Math.PI / 2, mat.doorM);
+keypad(-.6, 16.3, -5.6, Math.PI / 2, DIGITS, lock(CODES.roof, () => { openRoof(); setStep(3); }));
+
+// ---------- 옥탑 (roof terrace) ----------
+B(-6.5, -3, 15, 17.6, -9.6, -9.5, mat.house); B(-2.1, -1.2, 15, 17.6, -9.6, -9.5, mat.house); B(-3, -2.1, 17.1, 17.6, -9.6, -9.5, mat.house);
+B(-6.5, -6.4, 15, 17.6, -10.6, -9.6, mat.house); B(-1.3, -1.2, 15, 17.6, -10.6, -9.6, mat.house);
+B(-6.5, -1.2, 15, 17.6, -13.5, -10.6, mat.house); B(-6.7, -1, 17.6, 17.8, -13.7, -9.3, mat.dark);
+B(-5.6, -4, 16, 17, -9.5, -9.45, mat.glass, { solid: false }); // 창문
+const homeLight = lamp(-2.5, 17, -10.1, 0);
+const openHome = hingeDoor(-2.1, 15, -9.55, .9, 2.1, Math.PI, -Math.PI / 2, mat.doorM);
+keypad(-1.65, 16.3, -9.5, 0, DIGITS, lock(CODES.home, () => {
+  openHome(); homeLight.intensity = 8; setStep(4);
+  setTimeout(() => { document.exitPointerLock(); $('photo').style.display = 'flex'; }, 1200);
+}));
+// 물탱크
+const tank = new THREE.Mesh(new THREE.CylinderGeometry(.9, .9, 1.6, 24), M(0x4b7bb5)); tank.position.set(3.5, 15.8, -11); scene.add(tank); solids.push(tank);
+
+// ---------- player ----------
+const pos = new THREE.Vector3(-2, 0, 7); // feet
+let yaw = 0, pitch = 0, vy = 0;
+const keys = {};
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup', e => keys[e.code] = false);
+const locked = () => document.pointerLockElement === renderer.domElement;
+document.addEventListener('pointerlockchange', () => { $('start').style.display = locked() || $('photo').style.display === 'flex' ? 'none' : 'flex'; });
+const touchUI = matchMedia('(pointer:coarse)').matches;
+let touchOn = false;
+const active = () => locked() || (touchOn && $('photo').style.display !== 'flex');
+$('start').onclick = () => {
+  if (!touchUI) return renderer.domElement.requestPointerLock();
+  touchOn = true; $('start').style.display = 'none'; $('stick').style.display = 'block'; $('cross').style.display = 'none';
+  document.documentElement.requestFullscreen?.().catch(() => {});
+};
+addEventListener('mousemove', e => {
+  if (!locked()) return;
+  yaw -= e.movementX * .0022; pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * .0022));
+});
+
+const ray = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0), CENTER = new THREE.Vector2();
+const cast = (o, d, far, list = solids) => { ray.set(o, d); ray.far = far; return ray.intersectObjects(list, false)[0]; };
+const aimed = (at = CENTER) => { ray.setFromCamera(at, camera); ray.far = 2.5; const h = ray.intersectObjects([...buttons, ...solids], false)[0]; return h && h.object.userData.key ? h.object : null; };
+function press(b) {
+  if (!b) return;
+  beep(); b.position.z = .028; setTimeout(() => b.position.z = .035, 120);
+  b.userData.onKey(b.userData.key);
+}
+addEventListener('mousedown', () => { if (locked()) press(aimed()); });
+
+// ---------- touch: left half = joystick, right half = look / tap ----------
+let joy = { id: null, x: 0, y: 0, ox: 0, oy: 0 }, look = null;
+const cvs = renderer.domElement;
+cvs.addEventListener('touchstart', e => {
+  e.preventDefault(); if (!active()) return;
+  for (const t of e.changedTouches) {
+    if (t.clientX < innerWidth / 2 && joy.id === null) Object.assign(joy, { id: t.identifier, ox: t.clientX, oy: t.clientY, x: 0, y: 0 });
+    else if (!look) look = { id: t.identifier, x: t.clientX, y: t.clientY, sx: t.clientX, sy: t.clientY, t: performance.now() };
+  }
+}, { passive: false });
+cvs.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) {
+      let dx = t.clientX - joy.ox, dy = t.clientY - joy.oy; const l = Math.hypot(dx, dy), max = 50;
+      if (l > max) { dx *= max / l; dy *= max / l; }
+      joy.x = dx / max; joy.y = dy / max; $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+    } else if (look && t.identifier === look.id) {
+      yaw -= (t.clientX - look.x) * .005; pitch = Math.max(-1.5, Math.min(1.5, pitch - (t.clientY - look.y) * .005));
+      look.x = t.clientX; look.y = t.clientY;
+    }
+  }
+}, { passive: false });
+const touchEnd = e => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) { joy.id = null; joy.x = joy.y = 0; $('knob').style.transform = ''; }
+    else if (look && t.identifier === look.id) {
+      // short, still touch = tap → press the button under the finger
+      if (Math.hypot(t.clientX - look.sx, t.clientY - look.sy) < 12 && performance.now() - look.t < 400)
+        press(aimed(new THREE.Vector2(t.clientX / innerWidth * 2 - 1, -t.clientY / innerHeight * 2 + 1)));
+      look = null;
+    }
+  }
+};
+cvs.addEventListener('touchend', touchEnd); cvs.addEventListener('touchcancel', touchEnd);
+
+const R = .3, tmp = new THREE.Vector3(), dir = new THREE.Vector3();
+function move(dt) {
+  const sp = (keys.ShiftLeft || keys.ShiftRight ? 5 : 2.5) * dt;
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  let mx = 0, mz = 0;
+  if (keys.KeyW || keys.ArrowUp) { mx += fx; mz += fz; }
+  if (keys.KeyS || keys.ArrowDown) { mx -= fx; mz -= fz; }
+  if (keys.KeyD || keys.ArrowRight) { mx -= fz; mz += fx; }
+  if (keys.KeyA || keys.ArrowLeft) { mx += fz; mz -= fx; }
+  let len = Math.hypot(mx, mz), k = sp / len;
+  if (!len && (joy.x || joy.y)) { // joystick: up = forward, right = strafe right; speed follows tilt
+    mx = -joy.y * fx - joy.x * fz; mz = -joy.y * fz + joy.x * fx;
+    len = Math.hypot(mx, mz); k = (len > .95 ? 4 : 2.5 * len) * dt / len;
+  }
+  if (len) {
+    for (const [axis, d] of [['x', mx * k], ['z', mz * k]]) {
+      if (!d) continue;
+      dir.set(0, 0, 0)[axis] = Math.sign(d);
+      // knee + chest rays; knee at .35 lets 0.2m stair steps through
+      const blocked = [.35, 1.2].some(h => cast(tmp.copy(pos).setY(pos.y + h), dir, R + Math.abs(d)));
+      if (!blocked) pos[axis] += d;
+    }
+  }
+  const g = cast(tmp.copy(pos).setY(pos.y + .5), DOWN, 60);
+  const gy = g ? g.point.y : -50;
+  vy -= 20 * dt; pos.y += vy * dt;
+  if (pos.y <= gy) { pos.y = gy; vy = 0; }
+}
+
+function updateCar(dt) {
+  if (!carMoving) return;
+  if (carDelay > 0) { carDelay -= dt; return; }
+  const y = car.position.y, d = carTarget - y, s = 2 * dt;
+  car.position.y = Math.abs(d) <= s ? carTarget : y + Math.sign(d) * s;
+  car.updateMatrixWorld(true);
+  if (car.position.y === carTarget) {
+    carMoving = false; setLanding(carTarget, true); beep(1200, .2);
+    if (carTarget === 12) setStep(2);
+  }
+}
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05);
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const t = tweens[i]; t.t += dt; const f = Math.min(t.t / t.d, 1), e = f * f * (3 - 2 * f);
+    t.o[t.k] = t.from + (t.to - t.from) * e; if (f === 1) tweens.splice(i, 1);
+  }
+  updateCar(dt);
+  if (active()) move(dt);
+  camera.position.set(pos.x, pos.y + 1.6, pos.z);
+  camera.rotation.set(pitch, yaw, 0);
+  $('cross').classList.toggle('on', locked() && !!aimed());
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
