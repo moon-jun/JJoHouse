@@ -83,7 +83,7 @@ const tex = (w, h, draw) => {
 const FONT = '"Malgun Gothic", sans-serif';
 const front = (map, side) => [side, side, side, side, M(0xffffff, { map }), side]; // texture on +z face
 
-const solids = [], buttons = [];
+const solids = [], buttons = [], plates = [];
 function B(x1, x2, y1, y2, z1, z2, mat, { solid = true, parent = scene } = {}) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(x2 - x1, y2 - y1, z2 - z1), mat);
   m.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
@@ -140,12 +140,12 @@ function keypad(x, y, z, rotY, keys, onKey, { cols = 3, parent = scene } = {}) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY; parent.add(g);
   const s = .065, gap = .014, rows = Math.ceil(keys.length / cols);
   const W = cols * (s + gap) + .04, H = rows * (s + gap) + .05;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(W, H, .03), mat.dark); base.position.z = .015; g.add(base);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(W, H, .03), mat.dark); base.position.z = .015; base.userData.keys = []; g.add(base); plates.push(base);
   keys.forEach((k, i) => {
     if (!k) return;
     const b = new THREE.Mesh(new THREE.BoxGeometry(s, s, .015), keyMat(k));
     b.position.set((i % cols - (cols - 1) / 2) * (s + gap), ((rows - 1) / 2 - Math.floor(i / cols)) * (s + gap), .035);
-    b.userData = { key: k, onKey }; g.add(b); buttons.push(b);
+    b.userData = { key: k, onKey }; g.add(b); buttons.push(b); base.userData.keys.push(b);
   });
 }
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
@@ -345,7 +345,18 @@ addEventListener('mousemove', e => {
 
 const ray = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0), CENTER = new THREE.Vector2();
 const cast = (o, d, far, list = solids) => { ray.set(o, d); ray.far = far; return ray.intersectObjects(list, false)[0]; };
-const aimed = (at = CENTER) => { ray.setFromCamera(at, camera); ray.far = 2.5; const h = ray.intersectObjects([...buttons, ...solids], false)[0]; return h && h.object.userData.key ? h.object : null; };
+const btnPos = new THREE.Vector3();
+function aimed(at = CENTER) {
+  ray.setFromCamera(at, camera); ray.far = 3;
+  const h = ray.intersectObjects([...buttons, ...plates, ...solids], false)[0];
+  if (!h) return null;
+  if (h.object.userData.key) return h.object;
+  // hit the keypad plate between buttons → nearest button (gaps count as hits)
+  let best = null, bd = .06;
+  for (const b of h.object.userData.keys ?? []) { const d = b.getWorldPosition(btnPos).distanceTo(h.point); if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+const touchNDC = t => new THREE.Vector2(t.clientX / innerWidth * 2 - 1, -t.clientY / innerHeight * 2 + 1);
 function press(b) {
   if (!b) return;
   beep(); b.position.z = .028; setTimeout(() => b.position.z = .035, 120);
@@ -359,8 +370,10 @@ const cvs = renderer.domElement;
 cvs.addEventListener('touchstart', e => {
   e.preventDefault(); if (!active()) return;
   for (const t of e.changedTouches) {
+    const b = aimed(touchNDC(t));
+    if (b) { press(b); continue; } // a touch on a button presses it, anywhere on screen
     if (t.clientX < innerWidth / 2 && joy.id === null) Object.assign(joy, { id: t.identifier, ox: t.clientX, oy: t.clientY, x: 0, y: 0 });
-    else if (!look) look = { id: t.identifier, x: t.clientX, y: t.clientY, sx: t.clientX, sy: t.clientY, t: performance.now() };
+    else if (!look) look = { id: t.identifier, x: t.clientX, y: t.clientY };
   }
 }, { passive: false });
 cvs.addEventListener('touchmove', e => {
@@ -380,9 +393,6 @@ const touchEnd = e => {
   for (const t of e.changedTouches) {
     if (t.identifier === joy.id) { joy.id = null; joy.x = joy.y = 0; $('knob').style.transform = ''; }
     else if (look && t.identifier === look.id) {
-      // short, still touch = tap → press the button under the finger
-      if (Math.hypot(t.clientX - look.sx, t.clientY - look.sy) < 12 && performance.now() - look.t < 400)
-        press(aimed(new THREE.Vector2(t.clientX / innerWidth * 2 - 1, -t.clientY / innerHeight * 2 + 1)));
       look = null;
     }
   }
