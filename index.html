@@ -223,7 +223,7 @@ keypad(-.35, 1.35, .1, 0, [...DIGITS, '', 'B', ''], lock(CODES.front, () => { op
 // ---------- 1F lobby (x -0.6~2.0, z -1.5~0) ----------
 B(-.6, 2.1, 0, .02, -1.5, 0, mat.floor);
 B(-.6, 2.1, 3, 3.2, -1.5, -.1, mat.wall);
-B(-.7, -.6, 0, 15, -5, -.1, mat.wall); B(-.7, 2.1, 0, 15, -5.1, -5, mat.wall); B(2, 2.1, 0, 15, -5, -.1, mat.wall);
+B(-.7, -.6, 0, 12, -5, -.1, mat.wall); B(-.7, 2.1, 0, 15, -5.1, -5, mat.wall); B(2, 2.1, 0, 15, -5, -.1, mat.wall);
 B(-.6, -.4, 1, 1.6, -1.4, -.6, mat.metal); // 우편함
 lamp(.7, 2.7, -.8);
 
@@ -251,37 +251,41 @@ function callCar(y) {
 }
 keypad(1.9, 1.25, -1.9, -Math.PI / 2, ['5', '1'], k => callCar(k === '5' ? 12 : 0), { cols: 1, parent: car });
 
-// ---------- 5F (hall z -1.5~0, stairs x -0.6~0.5 going back) ----------
-B(-.6, .5, 11.8, 12, -5, -.1, mat.floor); B(.5, 2.1, 11.8, 12, -1.5, -.1, mat.floor);
-lamp(1.3, 14.6, -.8);
-for (let i = 0; i < 15; i++) B(-.6, .5, 12, 12.2 + i * .2, -1.25 - i * .25, -1 - i * .25, mat.stair); // 계단 → y15
+// ---------- 5F: U-turn stairs (y12 → landing 13.6 → roof 15) ----------
+// exit elevator facing front → flight 1 goes left (-x) along the front wall → landing → turn right → flight 2 back (+x)
+B(-2.7, .5, 11.8, 12, -3.1, -.1, mat.floor); B(.5, 2.1, 11.8, 12, -1.5, -.1, mat.floor);
+B(-2.7, -2.6, 12, 17.6, -3.1, -.1, mat.wall); B(-2.7, .5, 12, 17.6, -3.1, -3, mat.wall);
+lamp(0, 14.5, -.8);
+for (let i = 0; i < 8; i++) B(.35 - i * .25, .6 - i * .25, 12, 12.2 + i * .2, -1.5, -.1, mat.stair);       // flight 1
+B(-2.6, -1.4, 12, 13.6, -3, -.1, mat.stair);                                                              // landing
+for (let j = 0; j < 7; j++) B(-1.4 + j * .25, j === 6 ? .5 : -1.15 + j * .25, 12, 13.8 + j * .2, -3, -1.6, mat.stair); // flight 2
+B(-1.4, .5, 12, 16, -1.6, -1.5, mat.wall); // divider between flights (+ rail at top)
 
-// roof slab (y15) with stair hole x[-0.6,0.5] z[-4.75,-1]
-B(-7, 5, 14.8, 15, -14, -4.75, mat.roof); B(-7, 5, 14.8, 15, -1, .1, mat.roof);
-B(-7, -.6, 14.8, 15, -4.75, -1, mat.roof); B(.5, 5, 14.8, 15, -4.75, -1, mat.roof);
+// roof slab (y15) with stair hole x[-2.6,0.5] z[-3,-0.1]
+B(-7, 5, 14.8, 15, -14, -3, mat.roof); B(-7, -2.6, 14.8, 15, -3, .1, mat.roof); B(.5, 5, 14.8, 15, -3, .1, mat.roof);
 B(-7.1, 5.1, 15, 16, -.1, .1, mat.ext); B(-7.1, -7, 15, 16, -14, .1, mat.ext);
 B(5, 5.1, 15, 16, -14, .1, mat.ext); B(-7.1, 5.1, 15, 16, -14.1, -14, mat.ext);
 
 // ---------- 계단실 (penthouse, y15~17.6) ----------
-B(-.7, -.6, 15, 17.6, -5.95, -1, mat.wall); B(-.7, -.6, 15, 17.6, -8, -6.85, mat.wall); B(-.7, -.6, 17.1, 17.6, -6.85, -5.95, mat.wall);
-B(2, 2.1, 15, 17.6, -8, -1, mat.wall); B(-.7, 2.1, 15, 17.6, -1.1, -1, mat.wall); B(-.7, 2.1, 15, 17.6, -8.1, -8, mat.wall);
-B(-.7, 2.1, 17.6, 17.8, -8.1, -1, mat.wall);
-B(.5, .55, 15, 16, -4.5, -1, mat.metal); // 계단 난간
-lamp(.7, 17.3, -5);
-// 신발장 (front faces -x)
+// arrive heading +x: 신발장 ahead, door on the left (back wall z=-3) → roof terrace
+B(-2.7, 2.1, 15, 17.6, -.1, .1, mat.wall); B(2, 2.1, 15, 17.6, -3.1, -.1, mat.wall);
+B(.5, .7, 15, 17.6, -3.1, -3, mat.wall); B(1.6, 2.1, 15, 17.6, -3.1, -3, mat.wall); B(.7, 1.6, 17.1, 17.6, -3.1, -3, mat.wall);
+B(-2.7, 2.1, 17.6, 17.8, -3.1, -.1, mat.wall);
+B(.5, .55, 15, 16, -1.5, -.1, mat.metal); // 난간
+lamp(.8, 17.3, -1.5);
 const shoeTex = tex(256, 256, (g, w, h) => { g.fillStyle = '#8a6a48'; g.fillRect(0, 0, w, h); g.strokeStyle = '#5a442e'; g.lineWidth = 4; for (let i = 0; i < 4; i++) g.strokeRect(i * 64 + 4, 4, 56, h - 8); g.fillStyle = '#ddd'; for (let i = 0; i < 4; i++) g.fillRect(i * 64 + 52, 120, 4, 20); });
-B(1.5, 2, 15, 16.9, -7.9, -5.6, [mat.wood, M(0xffffff, { map: shoeTex }), mat.wood, mat.wood, mat.wood, mat.wood]);
-const openRoof = hingeDoor(-.65, 15, -5.95, .9, 2.1, Math.PI / 2, Math.PI / 2, mat.doorM);
-keypad(-.6, 16.3, -5.6, Math.PI / 2, DIGITS, lock(CODES.roof, () => { openRoof(); setStep(3); }));
+B(1.6, 2, 15, 16.2, -2.6, -.6, [mat.wood, M(0xffffff, { map: shoeTex }), mat.wood, mat.wood, mat.wood, mat.wood]); // 신발장 (faces -x)
+const openRoof = hingeDoor(.7, 15, -3.05, .9, 2.1, 0, Math.PI / 2, mat.doorM);
+keypad(1.85, 16.3, -3, 0, DIGITS, lock(CODES.roof, () => { openRoof(); setStep(3); }));
 
-// ---------- 옥탑 (roof terrace) ----------
-B(-6.5, -3, 15, 17.6, -9.6, -9.5, mat.house); B(-2.1, -1.2, 15, 17.6, -9.6, -9.5, mat.house); B(-3, -2.1, 17.1, 17.6, -9.6, -9.5, mat.house);
-B(-6.5, -6.4, 15, 17.6, -10.6, -9.6, mat.house); B(-1.3, -1.2, 15, 17.6, -10.6, -9.6, mat.house);
-B(-6.5, -1.2, 15, 17.6, -13.5, -10.6, mat.house); B(-6.7, -1, 17.6, 17.8, -13.7, -9.3, mat.dark);
-B(-5.6, -4, 16, 17, -9.5, -9.45, mat.glass, { solid: false }); // 창문
-const homeLight = lamp(-2.5, 17, -10.1, 0);
-const openHome = hingeDoor(-2.1, 15, -9.55, .9, 2.1, Math.PI, -Math.PI / 2, mat.doorM);
-keypad(-1.65, 16.3, -9.5, 0, DIGITS, lock(CODES.home, () => {
+// ---------- 옥탑방 (exit heading -z → door on the right, wall x=2.6 facing -x) ----------
+B(2.6, 2.7, 15, 17.6, -4.55, -3.5, mat.house); B(2.6, 2.7, 15, 17.6, -9, -5.45, mat.house); B(2.6, 2.7, 17.1, 17.6, -5.45, -4.55, mat.house);
+B(2.7, 3.7, 15, 17.6, -3.6, -3.5, mat.house); B(2.7, 3.7, 15, 17.6, -9, -8.9, mat.house);
+B(3.7, 4.9, 15, 17.6, -9, -3.5, mat.house); B(2.4, 5, 17.6, 17.8, -9.2, -3.3, mat.dark);
+B(2.55, 2.6, 16, 17, -8, -6.5, mat.glass, { solid: false }); // 창문
+const homeLight = lamp(3.2, 17, -5, 0);
+const openHome = hingeDoor(2.65, 15, -4.55, .9, 2.1, Math.PI / 2, -Math.PI / 2, mat.doorM);
+keypad(2.6, 16.3, -4.15, -Math.PI / 2, DIGITS, lock(CODES.home, () => {
   openHome(); homeLight.intensity = 8; setStep(4);
   setTimeout(() => { document.exitPointerLock(); $('photo').style.display = 'flex'; }, 1200);
 }));
@@ -373,8 +377,8 @@ function move(dt) {
     for (const [axis, d] of [['x', mx * k], ['z', mz * k]]) {
       if (!d) continue;
       dir.set(0, 0, 0)[axis] = Math.sign(d);
-      // knee + chest rays; knee at .35 lets 0.2m stair steps through
-      const blocked = [.35, 1.2].some(h => cast(tmp.copy(pos).setY(pos.y + h), dir, R + Math.abs(d)));
+      // knee + chest rays; knee at .45 lets the next two 0.2m steps through (radius .3 > tread .25)
+      const blocked = [.45, 1.2].some(h => cast(tmp.copy(pos).setY(pos.y + h), dir, R + Math.abs(d)));
       if (!blocked) pos[axis] += d;
     }
   }
