@@ -87,12 +87,26 @@ const gltf = await new GLTFLoader().loadAsync('danang.glb', e =>
 scene.add(gltf.scene); scene.updateMatrixWorld(true);
 const box = new THREE.Box3(), size = new THREE.Vector3(), doors = [], batches = new Map();
 const inDoor = o => { for (; o; o = o.parent) if (o.userData.swing !== undefined) return true; return false; };
+const cardMat = map => {
+  if (map) { map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; }
+  return new THREE.MeshStandardMaterial({
+    map, color: 0x8e8882, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .5,
+    roughness: .9, metalness: 0, alphaTest: .44, side: THREE.DoubleSide
+  });
+};
+const cardDepth = map => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: .44 });
+function curvedCard(w, h, bend = .11) {
+  const g = new THREE.PlaneGeometry(w, h, 10, 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const u = p.getX(i) / (w / 2); p.setZ(i, (1 - u * u) * w * bend); }
+  g.computeVertexNormals(); return g;
+}
 gltf.scene.traverse(o => {
   if (o.userData.swing !== undefined) doors.push(o);
   if (!o.isMesh) return;
   const m = o.material, web = o.userData.web;
-  if (web === 'card') { // 친구들 사진: 조명·그림자 영향 없이 사진 색 그대로
-    o.material = new THREE.MeshBasicMaterial({ map: m.map, transparent: true, alphaTest: .02, side: THREE.DoubleSide });
+  if (web === 'card') { // 친구들 사진: 누끼 잔상·깊이 구멍 없이 주변 조명과 그림자를 자연스럽게 받음
+    o.material = cardMat(m.map); o.castShadow = o.receiveShadow = true;
+    if (m.map) o.customDepthMaterial = cardDepth(m.map);
     return;
   }
   o.receiveShadow = true; o.castShadow = !m.transparent; // 유리·커튼·물은 그림자 없음 (햇빛이 창으로 들어오게)
@@ -119,6 +133,100 @@ for (const d of doors) {
 for (const d of doors) {
   const mates = doors.filter(e => (e.userData.pair ?? e) === (d.userData.pair ?? d));
   d.traverse(o => o.userData.use = () => mates.forEach(e => e.userData.toggle()));
+}
+
+const standees = []; // 매 프레임 시선을 따라 부드럽게 도는 인물 스탠디 (세로축만)
+// ---------- 수영장 앞 라면 파티 (사진): 썬베드 옆 둥근 라탄 유리 테이블 + 라탄 좌석들 + 실제 사람 비율로 둘러앉은 친구들 ----------
+// ponytail: .blend 가 아니라 여기 코드로 얹음 (블렌더에서 옮기려면 .blend 에 같은 걸 만들고 이 블록 삭제)
+{
+  const mats = {}; gltf.scene.traverse(o => { if (o.material?.name) mats[o.material.name] ??= o.material; });
+  const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .6, ...o });
+  const rattan = mats['라탄'] ?? M(0xb8955f), glass = mats['유리'] ?? M(0xa9c9d8, { transparent: true, opacity: .3 });
+  const steel = mats['금속'] ?? M(0xb9bec4, { metalness: .6, roughness: .35 }), white = mats['흰색'] ?? M(0xfafaf8);
+  const green = mats['참이슬 초록 유리'] ?? M(0x2f7a3a, { roughness: .2 }), yellow = M(0xe2b54a, { roughness: .9 }), cream = M(0xf2eadc, { roughness: .88 });
+  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; scene.add(o); return o; };
+  const box = (x1, x2, y1, y2, z1, z2, m) => add(new THREE.BoxGeometry(x2 - x1, y2 - y1, z2 - z1), m, (x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
+  const cyl = (rt, rb, h, n = 24) => new THREE.CylinderGeometry(rt, rb, h, n);
+  const F = .15, TX = -1.1, TZ = 2.15, TOP = F + .64;
+  // 테이블: 바구니 같은 라탄 받침 + 유리 상판
+  add(cyl(.2, .34, .6), rattan, TX, F + .3, TZ); add(cyl(.45, .45, .04, 32), rattan, TX, F + .6, TZ);
+  add(cyl(.47, .47, .015, 32), glass, TX, TOP - .007, TZ); hidden(TX - .46, TX + .46, F, TOP, TZ - .46, TZ + .46);
+  // 냄비 2개 (라면, 빨간 국물), 흰 그릇, 종이컵, 콜라병, 분홍 접시, 젓가락, 바닥에 소주병
+  for (const [x, z, r, c] of [[TX + .05, TZ + .2, .15, 0xd9b75c], [TX + .12, TZ - .12, .14, 0xb5442a]]) {
+    add(cyl(r, r - .01, .13), [steel, M(c, { roughness: .4 }), steel], x, TOP + .065, z);
+    for (const s of [-1, 1]) box(x + s * r, x + s * (r + .05), TOP + .1, TOP + .12, z - .015, z + .015, steel);
+  }
+  for (const [x, z] of [[TX + .28, TZ - .3], [TX - .36, TZ + .12], [TX - .3, TZ + .32]]) add(cyl(.085, .055, .065), white, x, TOP + .033, z);
+  for (const [x, z] of [[TX - .14, TZ - .26], [TX - .3, TZ - .12], [TX - .04, TZ - .36], [TX - .27, TZ - .3]]) add(cyl(.034, .026, .08, 12), white, x, TOP + .04, z);
+  add(cyl(.038, .038, .18, 16), M(0x141416, { roughness: .2 }), TX - .12, TOP + .09, TZ - .02); add(cyl(.014, .03, .06, 12), M(0x141416, { roughness: .2 }), TX - .12, TOP + .21, TZ - .02);
+  box(TX + .2, TX + .38, TOP, TOP + .01, TZ + .02, TZ + .2, M(0xe9a3b4)); box(TX + .24, TX + .33, TOP + .01, TOP + .03, TZ + .06, TZ + .15, M(0xc23b22));
+  for (const dz of [-.02, .02]) box(TX - .42, TX - .18, TOP + .07, TOP + .08, TZ + .12 + dz, TZ + .125 + dz, M(0x6b432a));
+  add(cyl(.035, .035, .17, 16), green, TX + .08, F + .085, TZ - .52); add(cyl(.013, .03, .07, 12), green, TX + .08, F + .2, TZ - .52);
+  // 노란 쿠션 라탄 의자 (테이블 왼쪽 뒤, 라면 먹는 친구 좌석) + 나머지 친구들이 앉고 기댄 라탄 스툴·벤치 (허공에 떠 보이지 않게 모두 접지)
+  const cx1 = -.75, cx2 = 0, cz1 = 2.1, cz2 = 2.85;
+  box(cx1, cx2, F, F + .36, cz1, cz2, rattan); box(cx2 - .12, cx2, F + .36, F + .88, cz1, cz2, rattan);
+  for (const [a, b] of [[cz1, cz1 + .08], [cz2 - .08, cz2]]) box(cx1, cx2 - .12, F + .36, F + .6, a, b, rattan);
+  box(cx1 + .03, cx2 - .14, F + .36, F + .48, cz1 + .08, cz2 - .08, yellow); box(cx2 - .26, cx2 - .12, F + .44, F + .86, cz1 + .08, cz2 - .08, yellow);
+  hidden(cx1, cx2, F, F + 1.3, cz1, cz2);
+  // 테이블 뒤쪽 라탄 벤치(back), 앞·오른쪽 라탄 쿠션 스툴(navy, towel), 수건 걸친 높은 등받이 라탄 의자(selfie)
+  box(-1.54, -.68, F, F + .32, 2.78, 3.16, rattan); box(-1.51, -.71, F + .32, F + .42, 2.8, 3.14, cream);
+  for (const [sx, sz, ch] of [[-.5, 1.54, .43], [-1.82, 2.28, .41]]) {
+    add(cyl(.21, .23, .32, 20), rattan, sx, F + .16, sz); add(cyl(.22, .22, .1, 20), yellow, sx, F + .32 + (ch - .37), sz);
+  }
+  box(-1.92, -1.52, F, F + .34, 1.32, 1.68, rattan); box(-1.89, -1.55, F + .34, F + .44, 1.35, 1.65, yellow);
+  box(-1.86, -1.58, F + .34, F + .76, 1.44, 1.56, rattan); box(-1.84, -1.6, F + .68, F + .81, 1.42, 1.58, cream); // 수건 걸친 등받이
+  // 친구들: 실제 사람 머리·체형 비율(1:1)로 각 좌석 위에 접지 배치, 서로·테이블과 회전 반경이 절대 안 겹치게 간격 확보
+  const loader = new THREE.TextureLoader();
+  for (const [n, x, z, w, h, yb, cr] of [
+    ['back',   -1.11, 2.97, .80, 1.17, .50, .32],
+    ['noodle',  -.43, 2.45, .38,  .73, .50, .20],
+    ['navy',    -.50, 1.54, .44,  .67, .51, .22],
+    ['towel',  -1.82, 2.28, .45, 1.09, .48, .22],
+    ['selfie', -1.72, 1.50, .22,  .52, .88, .22],
+  ]) {
+    hidden(x - cr, x + cr, F, yb + h, z - cr, z + cr);
+    loader.load(`danang_photos/ramen_${n}.png`, t => {
+      const card = new THREE.Mesh(curvedCard(w, h), cardMat(t));
+      card.castShadow = card.receiveShadow = true; card.customDepthMaterial = cardDepth(t);
+      card.position.set(x, yb + h / 2, z);
+      card.rotation.y = Math.atan2(camera.position.x - x, camera.position.z - z);
+      scene.add(card); standees.push(card);
+    });
+  }
+}
+// ---------- 1층 식당: 식탁 바로 오른쪽 창문(x 5.95, 높이 1~2.6m, z -3~-1.8)에 붙여 둔 끈끈이 벽타기 인형 7개 ----------
+// ponytail: 이것도 .blend 가 아니라 코드. 인형 = 말랑한 몸 + 손발 빨판, 유리 안쪽 면에 납작하게 붙어 방을 바라봄
+{
+  const v = (x, y) => new THREE.Vector3(x, y, 0), up = new THREE.Vector3(0, 1, 0);
+  const limb = (a, b, r) => { // a→b 를 잇는 둥근 막대
+    const d = b.clone().sub(a), g = new THREE.CapsuleGeometry(r, d.length(), 4, 10);
+    return g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.normalize())).translate(...a.clone().add(b).multiplyScalar(.5).toArray());
+  };
+  const ball = (r, p) => new THREE.SphereGeometry(r, 14, 10).translate(p.x, p.y, 0);
+  const cupMat = new THREE.MeshStandardMaterial({ color: 0xd8341c, roughness: .18, metalness: .04 });
+  const climber = (color, [aL, aR, fL, fR, lL, lR], z, y, roll) => { // 팔(위팔·아래팔)·다리 각도는 위/아래에서 바깥쪽으로 벌어진 정도
+    const body = [limb(v(0, -.012), v(0, .03), .017), ball(.016, v(0, .062))], cups = [new THREE.CylinderGeometry(.019, .019, .009, 16).translate(0, -.014, 0)];
+    for (const [s, a, f, l] of [[-1, aL, fL, lL], [1, aR, fR, lR]]) {
+      const S = v(s * .015, .034), E = S.clone().add(v(s * .033 * Math.sin(a), .033 * Math.cos(a))), H = E.clone().add(v(s * .03 * Math.sin(f), .03 * Math.cos(f)));
+      const P = v(s * .009, -.016), K = P.clone().add(v(s * .036 * Math.sin(l), -.036 * Math.cos(l))), Fo = K.clone().add(v(s * .006, -.036));
+      body.push(limb(S, E, .007), limb(E, H, .0065), limb(P, K, .0095), limb(K, Fo, .0085));
+      cups.push(ball(.011, H), ball(.012, Fo));
+    }
+    const toy = new THREE.Group();
+    for (const [gs, m] of [[body, new THREE.MeshStandardMaterial({ color, roughness: .16, metalness: .04 })], [cups, cupMat]]) {
+      const o = new THREE.Mesh(mergeGeometries(gs), m); o.scale.z = .45; o.castShadow = true; toy.add(o); // 납작하게
+    }
+    toy.position.set(5.95 - .012, y, z); toy.rotation.set(0, -Math.PI / 2, roll); toy.scale.setScalar(1.25); // 유리에 등 붙이고 방 쪽을 봄, roll = 붙은 각도
+    scene.add(toy);
+  };
+  const blue = 0x1f4fd6, orange = 0xe2531f, yellow = 0xf1cf1d, green = 0x36b44a;
+  climber(blue,   [1.25, 1.1, .4, .2, .5, .35],  -2.72, 1.32, 1.1);   // 비스듬히 기어가는 파랑
+  climber(orange, [.45, .5, .1, .05, .3, .3],    -2.38, 1.62, -.15);  // 만세
+  climber(yellow, [1.0, .35, .3, .0, .45, .15],  -2.0, 1.3, .35);
+  climber(green,  [.55, .6, .15, .1, .25, .35],  -2.55, 2.02, .2);
+  climber(blue,   [.7, 1.2, .2, .5, .3, .5],     -2.08, 1.98, -.6);
+  climber(yellow, [.5, .8, .1, .3, .4, .2],      -2.8, 2.36, 2.9);    // 거꾸로 미끄러지는 중
+  climber(green,  [1.1, .6, .4, .1, .5, .3],     -2.25, 2.4, .9);
 }
 $('msg').textContent = '터치/클릭해서 시작';
 
@@ -240,6 +348,13 @@ renderer.setAnimationLoop(() => {
   if (active()) move(dt);
   camera.position.set(pos.x, pos.y + 1.6, pos.z);
   camera.rotation.set(pitch, yaw, 0);
+  for (const c of standees) {
+    const dx = camera.position.x - c.position.x, dz = camera.position.z - c.position.z;
+    if (dx * dx + dz * dz < .2) continue;
+    let diff = (Math.atan2(dx, dz) - c.rotation.y + Math.PI) % (Math.PI * 2);
+    if (diff < 0) diff += Math.PI * 2;
+    c.rotation.y += (diff - Math.PI) * (active() ? Math.min(1, dt * 8) : 1);
+  }
   $('cross').classList.toggle('on', locked() && !!aimed());
   hud();
   renderer.render(scene, camera);
