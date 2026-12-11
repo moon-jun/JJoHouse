@@ -1,0 +1,4 @@
+# 블렌더 자동 백업 · 작업 중 백업 · 원본 사진은 올리지 않음
+*.blend1
+blender/danang_before_*.blend
+blender/*.jpg
