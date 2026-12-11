@@ -136,6 +136,34 @@ for (const d of doors) {
 }
 
 const standees = []; // 매 프레임 시선을 따라 부드럽게 도는 인물 스탠디 (세로축만)
+// 위에서 찍은 음식 사진을 테이블 위에 납작하게 깔기 (사진 위쪽 = -z, 즉 수영장 쪽에서 다가가면 바로 보임). rot = 세로축 회전
+function flatPhoto(n, x, y, z, w, h, rot = 0) {
+  new THREE.TextureLoader().load(`danang_photos/${n}.png`, t => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), cardMat(t));
+    m.rotation.set(-Math.PI / 2, 0, rot, 'YXZ'); m.position.set(x, y, z); m.receiveShadow = true; scene.add(m);
+  });
+}
+// 벽에 거는 사진: (x, y, z) = 벽면 위 사진 가운데, rot = 사진이 바라보는 방향 (0: +z, π/2: +x, π: -z, -π/2: -x). frame = 짙은 원목 액자 테두리
+function wallPhoto(file, x, y, z, w, h, rot, frame = .045) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rot; scene.add(g);
+  if (frame) {
+    const f = new THREE.Mesh(new THREE.BoxGeometry(w + frame * 2, h + frame * 2, .03), new THREE.MeshStandardMaterial({ color: 0x3a1a10, roughness: .5 }));
+    f.position.z = .015; f.castShadow = f.receiveShadow = true; g.add(f);
+  }
+  new THREE.TextureLoader().load(`danang_photos/${file}`, t => {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), cardMat(t)); p.position.z = .032; p.receiveShadow = true; g.add(p);
+  });
+}
+// ---------- 숙소 안 단체사진 액자 6개 ----------
+const PI = Math.PI;
+wallPhoto('group_1.jpg', -5.99, 1.75, -.95, .8, .6, PI / 2);   // 1층 거실 서쪽 벽, 쇼파 위 (창문 앞쪽)
+wallPhoto('group_6.jpg', -5.99, 1.75, -2.0, .8, .6, PI / 2);
+wallPhoto('group_2.jpg', -1.0, 5.2, -5.41, .6, .8, PI);       // 2층 복도 벽 (계단 올라와서 마주 보는 벽)
+wallPhoto('group_3.jpg',   .2, 5.2, -5.41, .8, .6, PI);
+wallPhoto('group_4.jpg',  1.4, 5.2, -5.41, .6, .8, PI);
+wallPhoto('group_5.jpg', 5.99, 1.65, -3.95, .6, .8, -PI / 2);  // 1층 식당 동쪽 벽, 창문과 바 카운터 사이
+// ---------- 대문 오른쪽 기둥 바깥 면: 방 번호 명판 "R.21 Ruby Villa" (사진) ----------
+wallPhoto('room_plate.png', 7.2, 1.65, 14.5, .38, .26, 0, 0);
 // ---------- 수영장 앞 라면 파티 (사진): 썬베드 옆 둥근 라탄 유리 테이블 + 라탄 좌석들 + 실제 사람 비율로 둘러앉은 친구들 ----------
 // ponytail: .blend 가 아니라 여기 코드로 얹음 (블렌더에서 옮기려면 .blend 에 같은 걸 만들고 이 블록 삭제)
 {
@@ -194,6 +222,25 @@ const standees = []; // 매 프레임 시선을 따라 부드럽게 도는 인�
     });
   }
 }
+// ---------- 그 밖의 사진 친구들 [파일, x, z, 폭, 높이, 바닥높이, 충돌반경] ----------
+//  kitchen_mango: 싱크 반도 안쪽(주방 쪽)에서 망고 자르는 친구. 사진 아래쪽 도마가 반도 상판(1.04m) 위에 놓인 것처럼 바닥을 상판 바로 아래에
+//  pool_neukgu:   수영장 물속에 서서 뼈다귀 뜯는 친구 (상반신 사진). 물 높이 0.14m 아래로 사진 아랫단이 잠기게
+for (const [n, x, z, w, h, yb, cr] of [
+  ['kitchen_mango', 4.95, -5.95, .58, 1.0, 1.0, .12],
+  ['pool_neukgu',   -.1,   7.3, .83, .85, -.15, .3],
+]) {
+  hidden(x - cr, x + cr, Math.max(yb, 0), yb + h, z - cr, z + cr);
+  new THREE.TextureLoader().load(`danang_photos/${n}.png`, t => {
+    const card = new THREE.Mesh(curvedCard(w, h), cardMat(t));
+    card.castShadow = card.receiveShadow = true; card.customDepthMaterial = cardDepth(t);
+    card.position.set(x, yb + h / 2, z);
+    card.rotation.y = Math.atan2(camera.position.x - x, camera.position.z - z);
+    scene.add(card); standees.push(card);
+  });
+}
+// ---------- 1층 식당 식탁 가운데: 피자 두 판 (사진). 식탁 상판 높이 0.93m, 양옆 그릇 줄 사이 ----------
+flatPhoto('pizza_veggie',    3.7, .932, -2.0,  .362, .375);
+flatPhoto('pizza_pepperoni', 3.7, .932, -2.95, .326, .307);
 // ---------- 1층 식당: 식탁 바로 오른쪽 창문(x 5.95, 높이 1~2.6m, z -3~-1.8)에 붙여 둔 끈끈이 벽타기 인형 7개 ----------
 // ponytail: 이것도 .blend 가 아니라 코드. 인형 = 말랑한 몸 + 손발 빨판, 유리 안쪽 면에 납작하게 붙어 방을 바라봄
 {
