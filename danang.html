@@ -189,6 +189,7 @@ function rideStep(dt) {
   cart.position.set(p.x, 0, p.z); cart.updateMatrixWorld(true);
   if (r.d >= r.len) { // 도착: 조수석 쪽으로 내림
     cartAt = r.dest; ride = null; const ry = cart.rotation.y;
+    if (r.dest === 'beach') runnerOn(); // 바다 도착 → 보행로에서 친구가 뛰어옴
     pos.set(cart.position.x - 1.5 * Math.cos(ry), 0, cart.position.z + 1.5 * Math.sin(ry)); vy = 0; lastZone = ''; move(0);
   }
 }
@@ -198,6 +199,21 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape') closeMenu();
   const b = $('rideBtns').querySelectorAll('button[data-k]')[+e.key - 1]; if (b) startRide(b.dataset.k);
 });
+
+// ---------- 바다: 카트로 도착하면 보행로를 뛰어다니는 친구 (사진 beach_runner.png). 바다 끝 ↔ 해변 입구를 10초마다 왕복 ----------
+const runner = { card: null, on: false, t: 0, w: .8, h: 1.72 };
+new THREE.TextureLoader().load('danang_photos/beach_runner.png', t => {
+  const c = runner.card = new THREE.Mesh(curvedCard(runner.w, runner.h), cardMat(t));
+  c.castShadow = c.receiveShadow = true; c.customDepthMaterial = cardDepth(t); c.visible = runner.on;
+  scene.add(c); standees.push(c);
+});
+function runnerOn() { runner.on = true; runner.t = 0; if (runner.card) runner.card.visible = true; }
+function runnerStep(dt) {
+  if (!runner.on || !runner.card) return;
+  runner.t += dt; const f = (runner.t % 10) / 10, k = f < .5 ? f * 2 : 2 - f * 2; // 0 → 1 (뛰어옴) → 0 (돌아감)
+  const z = 93 - 16 * (k * k * (3 - 2 * k)), bob = Math.abs(Math.sin(runner.t * 9)) * .07;
+  runner.card.position.set(6.55, .07 + runner.h / 2 + bob, z);
+}
 
 const standees = []; // 매 프레임 시선을 따라 부드럽게 도는 인물 스탠디 (세로축만)
 // 위에서 찍은 음식 사진을 테이블 위에 납작하게 깔기 (사진 위쪽 = -z, 즉 수영장 쪽에서 다가가면 바로 보임). rot = 세로축 회전
@@ -480,6 +496,7 @@ renderer.setAnimationLoop(() => {
     const t = tweens[i]; t.t += dt; const f = Math.min(t.t / t.d, 1), e = f * f * (3 - 2 * f);
     t.o[t.k] = t.from + (t.to - t.from) * e; if (f === 1) tweens.splice(i, 1);
   }
+  runnerStep(dt);
   if (intro) introStep(dt);
   else {
     if (ride) rideStep(dt); else if (active() && !menu) move(dt);
