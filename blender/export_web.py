@@ -47,6 +47,7 @@ for o in O:
     if o.name.startswith('사진:'): o['web'] = 'card'
     elif o.name == '물체': o['web'] = 'water'
     elif '난간' in o.name: o['web'] = 'rail'
+    elif o.name.startswith('충돌'): o['web'] = 'block'          # 웹에서 안 보이는 충돌 상자 (풀 · 라군 물 위, 다리 옆)
 
 out = os.path.normpath(os.path.join(os.path.dirname(bpy.data.filepath), '..', 'danang.glb'))
 bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_visible=True, export_extras=True,
