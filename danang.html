@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>푸라마 빌라스 다낭</title>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:"Malgun Gothic",system-ui,sans-serif}
+  html,body{margin:0;height:100%;overflow:hidden;background:#9fd0f2;font-family:"Malgun Gothic",system-ui,sans-serif}
   canvas{display:block;touch-action:none}
   body{touch-action:none;user-select:none;-webkit-user-select:none}
   #stick{position:fixed;left:30px;bottom:30px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.15);border:2px solid rgba(255,255,255,.4);display:none;pointer-events:none}
@@ -18,7 +18,18 @@
   #cross.on{background:#ffd76a;transform:scale(1.6)}
   .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;background:rgba(0,0,0,.6);text-align:center;gap:14px}
   .overlay h1{margin:0;font-size:34px}
-  #start{cursor:pointer}
+  #start{cursor:pointer;background:linear-gradient(rgba(0,0,0,.05) 40%,rgba(0,0,0,.5));justify-content:flex-end;padding-bottom:9vh;box-sizing:border-box}
+  #start h1,#start .sub{text-shadow:0 2px 12px rgba(0,0,0,.6);transition:opacity 1s}
+  #start .sub{font-size:16px;letter-spacing:.2em;color:#ffe9b0}
+  #start .hide{opacity:0}
+  #bar{width:min(320px,60vw);height:3px;background:rgba(255,255,255,.35);border-radius:2px;overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:#fff;transition:width .2s}
+  #msg.blink{animation:blink 1.4s ease-in-out infinite}
+  @keyframes blink{50%{opacity:.35}}
+  #hud{display:none}
+  #ride{display:none;background:rgba(0,0,0,.45)}
+  #ride button{font:inherit;font-size:20px;min-width:240px;padding:12px 20px;border:0;border-radius:12px;background:#a9dccb;color:#123;cursor:pointer}
+  #ride button.cancel{background:#ddd;font-size:15px;min-width:0}
 </style>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -26,8 +37,11 @@
 <div id="hud"></div>
 <div id="cross"></div>
 <div id="stick"><div id="knob"></div></div>
+<div id="ride" class="overlay"><h1 style="font-size:26px">🛺 리조트 카트</h1><div style="color:#ddd;font-size:14px">어디로 갈까요? <span class="pc">(숫자 키 · ESC 취소)</span></div><div id="rideBtns" style="display:flex;flex-direction:column;gap:10px"></div></div>
 <div id="start" class="overlay">
-  <h1>푸라마 빌라스 다낭</h1>
+  <h1 id="title">푸라마 빌라스 다낭</h1>
+  <div class="sub" id="sub">R.21 · RUBY VILLA</div>
+  <div id="bar"><i></i></div>
   <div id="msg">불러오는 중…</div>
   <div class="mobile" style="font-size:14px;color:#ccc">왼쪽 아래 조이스틱: 이동 · 오른쪽 드래그: 시점<br>문은 손가락으로 직접 탭해서 열고 닫기</div>
   <div class="pc" style="font-size:14px;color:#ccc">WASD / 방향키: 이동 · 마우스: 시점 · Shift: 달리기<br>가운데 점을 문에 맞추고 클릭: 열기/닫기 · ESC: 일시정지</div>
@@ -82,11 +96,12 @@ hidden(-4.6, 4.6, 0, 1.2, 4.2, 8.4); // 수영장: 물에는 못 들어감
 
 // ---------- 블렌더 장면 ----------
 const gltf = await new GLTFLoader().loadAsync('danang.glb', e =>
-  $('msg').textContent = '불러오는 중… ' + (e.total ? Math.round(e.loaded / e.total * 100) + '%' : (e.loaded / 1e6).toFixed(1) + 'MB')
+  { $('msg').textContent = '불러오는 중… ' + (e.total ? Math.round(e.loaded / e.total * 100) + '%' : (e.loaded / 1e6).toFixed(1) + 'MB'); if (e.total) $('bar').firstChild.style.width = e.loaded / e.total * 100 + '%'; }
 ).catch(e => { $('msg').textContent = '불러오기 실패 — 새로고침 해 주세요'; throw e; });
 scene.add(gltf.scene); scene.updateMatrixWorld(true);
 const box = new THREE.Box3(), size = new THREE.Vector3(), doors = [], batches = new Map();
 const inDoor = o => { for (; o; o = o.parent) if (o.userData.swing !== undefined) return true; return false; };
+const inCart = o => { for (; o; o = o.parent) if (o.userData.cart) return true; return false; };
 const cardMat = map => {
   if (map) { map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; }
   return new THREE.MeshStandardMaterial({
@@ -104,6 +119,7 @@ gltf.scene.traverse(o => {
   if (o.userData.swing !== undefined) doors.push(o);
   if (!o.isMesh) return;
   const m = o.material, web = o.userData.web;
+  if (web === 'block') { o.visible = false; solids.push(o); return; } // 블렌더 '충돌 …' 상자: 안 보이고 부딪히기만 (풀 · 라군 물 위, 다리 옆)
   if (web === 'card') { // 친구들 사진: 누끼 잔상·깊이 구멍 없이 주변 조명과 그림자를 자연스럽게 받음
     o.material = cardMat(m.map); o.castShadow = o.receiveShadow = true;
     if (m.map) o.customDepthMaterial = cardDepth(m.map);
@@ -114,7 +130,7 @@ gltf.scene.traverse(o => {
   box.setFromObject(o).getSize(size);
   if (Math.max(size.x, size.z) > .25) solids.push(o);     // 병·라면 봉지 같은 작은 소품엔 안 걸림
   if (web === 'rail') hidden(box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z); // 난간 살 사이로 못 빠지게
-  if (m.transparent || inDoor(o)) return;
+  if (m.transparent || inDoor(o) || inCart(o)) return;
   const k = m.uuid + Object.keys(o.geometry.attributes);  // 같은 재질끼리 한 덩어리로 → 폰에서 그리기 횟수 ↓
   (batches.get(k) ?? batches.set(k, []).get(k)).push(o);
 });
@@ -134,6 +150,54 @@ for (const d of doors) {
   const mates = doors.filter(e => (e.userData.pair ?? e) === (d.userData.pair ?? d));
   d.traverse(o => o.userData.use = () => mates.forEach(e => e.userData.toggle()));
 }
+
+// ---------- 리조트 카트: 대문 앞 민트색 카트를 클릭/탭 → 목적지 고르면 리조트 길을 따라 자동 운전 ----------
+// 블렌더 '리조트 카트' (빈 객체 cart=1 아래 부품들). 카트 앞 = +z. 길 · 해변 · 메인풀도 블렌더 (리조트 길 / 해변 / 리조트 메인풀)
+let cart = null; gltf.scene.traverse(o => { if (o.userData.cart) cart = o; });
+const STOPS = { villa: '🏠 숙소 (대문 앞)', beach: '🏖 바다', pool: '🏊 메인풀 (바다 전망)', lagoon: '🌴 라군풀' };
+const ROUTES = { // [x, z] 웹 좌표. 반대 방향은 뒤집어서 씀
+  'villa-beach':  [[3, 18.5], [5.2, 24.5], [6, 32], [6, 52], [6, 71.5]],
+  'villa-pool':   [[3, 18.5], [5.2, 24.5], [6, 34], [7.5, 39.6], [11, 41.5], [33, 41.5], [37, 42.3], [38, 43.5]],
+  'villa-lagoon': [[3, 18.5], [5.2, 24.5], [6, 34], [4.5, 39.6], [1, 41.5], [-12.5, 41.5]],
+  'beach-pool':   [[6, 71.5], [6, 56], [6, 45], [7.5, 42.4], [11, 41.5], [33, 41.5], [37, 42.3], [38, 43.5]],
+  'beach-lagoon': [[6, 71.5], [6, 56], [6, 45], [4.5, 42.4], [1, 41.5], [-12.5, 41.5]],
+  'pool-lagoon':  [[38, 43.5], [37, 42.3], [33, 41.5], [11, 41.5], [1, 41.5], [-12.5, 41.5]],
+};
+const SEAT = new THREE.Vector3(-.3, 1.6, .95); // 앞줄 조수석(오른쪽) 눈높이 (카트 기준, 운전석은 왼쪽)
+let cartAt = 'villa', ride = null, menu = false;
+hidden(-400, 400, -1.5, 3, 97.3, 500); // 바다: 파도 거품 앞까지만
+function cartMenu() {
+  menu = true; const box = $('rideBtns'); box.innerHTML = '';
+  Object.keys(STOPS).filter(k => k !== cartAt).forEach((k, i) => {
+    const b = document.createElement('button'); b.textContent = `${i + 1}. ${STOPS[k]}`; b.onclick = () => startRide(k); b.dataset.k = k; box.append(b);
+  });
+  const c = document.createElement('button'); c.className = 'cancel'; c.textContent = '취소'; c.onclick = closeMenu; box.append(c);
+  $('ride').style.display = 'flex';
+}
+function closeMenu() { menu = false; $('ride').style.display = 'none'; }
+function startRide(dest) {
+  closeMenu();
+  let pts = ROUTES[`${cartAt}-${dest}`]; if (!pts) pts = [...ROUTES[`${dest}-${cartAt}`]].reverse();
+  const curve = new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  ride = { curve, len: curve.getLength(), d: 0, dest, ry: cart.rotation.y };
+}
+function rideStep(dt) {
+  const r = ride, v = Math.min(7, 1.2 + r.d * 1.5, 1.2 + (r.len - r.d) * 1.5); // 출발 · 도착 때 천천히
+  r.d = Math.min(r.len, r.d + v * dt); const u = r.d / r.len, p = r.curve.getPointAt(u), t = r.curve.getTangentAt(u);
+  let diff = Math.atan2(t.x, t.z) - cart.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  const turn = diff * Math.min(1, dt * 4); cart.rotation.y += turn; yaw += turn; // 시선도 카트와 같이 돎
+  cart.position.set(p.x, 0, p.z); cart.updateMatrixWorld(true);
+  if (r.d >= r.len) { // 도착: 조수석 쪽으로 내림
+    cartAt = r.dest; ride = null; const ry = cart.rotation.y;
+    pos.set(cart.position.x - 1.5 * Math.cos(ry), 0, cart.position.z + 1.5 * Math.sin(ry)); vy = 0; lastZone = ''; move(0);
+  }
+}
+if (cart) cart.traverse(o => { if (o.isMesh) o.userData.use = cartMenu; });
+addEventListener('keydown', e => {
+  if (!menu) return;
+  if (e.code === 'Escape') closeMenu();
+  const b = $('rideBtns').querySelectorAll('button[data-k]')[+e.key - 1]; if (b) startRide(b.dataset.k);
+});
 
 const standees = []; // 매 프레임 시선을 따라 부드럽게 도는 인물 스탠디 (세로축만)
 // 위에서 찍은 음식 사진을 테이블 위에 납작하게 깔기 (사진 위쪽 = -z, 즉 수영장 쪽에서 다가가면 바로 보임). rot = 세로축 회전
@@ -275,7 +339,6 @@ flatPhoto('pizza_pepperoni', 3.7, .932, -2.95, .326, .307);
   climber(yellow, [.5, .8, .1, .3, .4, .2],      -2.8, 2.36, 2.9);    // 거꾸로 미끄러지는 중
   climber(green,  [1.1, .6, .4, .1, .5, .3],     -2.25, 2.4, .9);
 }
-$('msg').textContent = '터치/클릭해서 시작';
 
 // ---------- HUD ----------
 let ground = null, lastZone = '';
@@ -286,23 +349,27 @@ function zone() { // 밟고 선 바닥이 블렌더에서 어느 컬렉션(방)�
   return pos.x < -2.2 ? '1층 거실 (쇼파 · TV)' : pos.x > 1.6 ? (pos.z > -4.6 ? '1층 식당' : '1층 주방') : z;
 }
 function hud() {
-  const zn = zone(); if (zn === lastZone) return; lastZone = zn;
-  $('hud').innerHTML = `<b>푸라마 빌라스 다낭</b><br>📍 ${zn}<br><span style="color:#ccc;font-size:12px">가운데 유리문으로 들어가 보세요 · 문은 클릭/탭으로 열고 닫기</span>`;
+  const zn = ride ? `🛺 카트 타고 이동 중 → ${STOPS[ride.dest]}` : zone(); if (zn === lastZone) return; lastZone = zn;
+  $('hud').innerHTML = `<b>푸라마 빌라스 다낭</b><br>📍 ${zn}<br><span style="color:#ccc;font-size:12px">문은 클릭/탭으로 열고 닫기 · 대문 앞 민트색 카트를 클릭/탭하면 바다 · 메인풀 · 라군풀로 이동 · 주방 냉장고도 열려요</span>`;
 }
 
 // ---------- player ----------
-const pos = new THREE.Vector3(0, 0, 11.5); // feet — 수영장 너머로 집을 바라봄
-let yaw = 0, pitch = -.05, vy = 0;
+const pos = new THREE.Vector3(7.1, 0, 27.5); // feet — 대문 밖 골목길(이웃 빌라 사이): 앞에 카트, 그 뒤로 대문 지붕과 R.21 명판
+let yaw = .056, pitch = -.02, vy = 0;
 const keys = {};
 addEventListener('keydown', e => keys[e.code] = true);
 addEventListener('keyup', e => keys[e.code] = false);
 const locked = () => document.pointerLockElement === renderer.domElement;
-document.addEventListener('pointerlockchange', () => { $('start').style.display = locked() ? 'none' : 'flex'; });
+document.addEventListener('pointerlockchange', () => {
+  $('start').style.display = locked() ? 'none' : 'flex';
+  if (locked()) $('hud').style.display = 'block'; else { $('title').classList.remove('hide'); $('sub').classList.remove('hide'); $('msg').textContent = '일시정지 · 클릭해서 계속'; }
+});
 let touchOn = false;
 const active = () => locked() || touchOn;
 $('start').onclick = () => {
+  if (intro) return intro.t = intro.dur; // 드론샷 중 클릭/탭 = 건너뛰기 (착지 장면으로)
   if (!touchUI) return renderer.domElement.requestPointerLock();
-  touchOn = true; $('start').style.display = 'none'; $('stick').style.display = 'block'; $('cross').style.display = 'none';
+  $('hud').style.display = 'block'; touchOn = true; $('start').style.display = 'none'; $('stick').style.display = 'block'; $('cross').style.display = 'none';
   document.documentElement.requestFullscreen?.().catch(() => {});
 };
 addEventListener('mousemove', e => {
@@ -318,7 +385,7 @@ function aimed(at = CENTER) {
   return h?.object.userData.use ? h.object : null;
 }
 const use = o => { if (o) o.userData.use(); };
-addEventListener('mousedown', () => { if (locked()) use(aimed()); });
+addEventListener('mousedown', () => { if (locked() && !menu && !ride) use(aimed()); });
 
 // ---------- touch: left half = joystick, right half = look / tap ----------
 const touchNDC = t => new THREE.Vector2(t.clientX / innerWidth * 2 - 1, -t.clientY / innerHeight * 2 + 1);
@@ -348,7 +415,7 @@ const touchEnd = e => {
   for (const t of e.changedTouches) {
     if (t.identifier === joy.id) { joy.id = null; joy.x = joy.y = 0; $('knob').style.transform = ''; }
     else if (look && t.identifier === look.id) {
-      if (Math.hypot(t.clientX - look.sx, t.clientY - look.sy) < 10) use(aimed(touchNDC(t))); // tap = open/close door
+      if (Math.hypot(t.clientX - look.sx, t.clientY - look.sy) < 10 && !menu && !ride) use(aimed(touchNDC(t))); // tap = open/close door · 카트 타기
       look = null;
     }
   }
@@ -384,6 +451,27 @@ function move(dt) {
   if (pos.y <= gy) { pos.y = gy; vy = 0; }
 }
 
+// ---------- 심리스 인트로 (드론샷 → 그대로 1인칭) ----------
+// 카메라가 바다 위 높은 곳에서 해변 · 메인풀 · 리조트 길 위를 지나 대문 앞 눈높이로 내려옴. 끝 장면 = 시작 위치(pos, yaw, pitch) 라서
+// 클릭/탭하면 화면 전환 없이 그대로 걷기 시작. 드론샷 중 클릭/탭하면 끝 장면으로 건너뜀. ?intro=0 · ?cam=… 이면 인트로 없음
+const eye0 = () => new THREE.Vector3(pos.x, pos.y + 1.6, pos.z);
+const look0 = () => eye0().add(new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(12));
+let intro = { t: 0, dur: 10,
+  path: new THREE.CatmullRomCurve3([[-10, 30, 140], [8, 24, 108], [28, 15, 80], [26, 8, 54], [10, 4.5, 40], [7.3, 2.1, 30.5]].map(a => new THREE.Vector3(...a)).concat(eye0())),
+  aim: new THREE.CatmullRomCurve3([[30, 0, 60], [30, 0, 40], [16, 0, 22], [8, 1, 16], [6.5, 1.2, 15]].map(a => new THREE.Vector3(...a)).concat(look0())) };
+function introStep(dt) {
+  intro.t = Math.min(intro.dur, intro.t + dt);
+  const f = intro.t / intro.dur, u = f < .5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2; // 천천히 출발 · 천천히 착지
+  camera.position.copy(intro.path.getPointAt(u)); camera.lookAt(intro.aim.getPointAt(u));
+  $('title').classList.toggle('hide', f > .72); $('sub').classList.toggle('hide', f > .72);
+  if (f >= 1) { // 착지: 1인칭 시점과 정확히 같은 장면
+    intro = null; camera.position.copy(eye0()); camera.rotation.set(pitch, yaw, 0);
+    $('msg').textContent = touchUI ? '탭해서 시작' : '클릭해서 시작'; $('msg').classList.add('blink');
+    $('title').classList.add('hide'); $('sub').classList.add('hide');
+  }
+}
+$('bar').style.display = 'none'; $('msg').textContent = ''; $('title').classList.remove('hide');
+
 // ---------- loop ----------
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
@@ -392,9 +480,13 @@ renderer.setAnimationLoop(() => {
     const t = tweens[i]; t.t += dt; const f = Math.min(t.t / t.d, 1), e = f * f * (3 - 2 * f);
     t.o[t.k] = t.from + (t.to - t.from) * e; if (f === 1) tweens.splice(i, 1);
   }
-  if (active()) move(dt);
-  camera.position.set(pos.x, pos.y + 1.6, pos.z);
-  camera.rotation.set(pitch, yaw, 0);
+  if (intro) introStep(dt);
+  else {
+    if (ride) rideStep(dt); else if (active() && !menu) move(dt);
+    if (ride) camera.position.copy(SEAT).applyMatrix4(cart.matrixWorld);
+    else camera.position.set(pos.x, pos.y + 1.6, pos.z);
+    camera.rotation.set(pitch, yaw, 0);
+  }
   for (const c of standees) {
     const dx = camera.position.x - c.position.x, dz = camera.position.z - c.position.z;
     if (dx * dx + dz * dz < .2) continue;
@@ -408,6 +500,7 @@ renderer.setAnimationLoop(() => {
 });
 // debug: ?cam=x,y,z,yaw,pitch  &use=1 (가운데 점이 가리키는 문을 먼저 열어 둠)  &path=yaw:sec,yaw:sec…  (simulated walking with W held, for collision tests)
 const qs = new URLSearchParams(location.search), q = qs.get('cam');
+if (q || qs.get('intro') === '0') { intro && (intro.t = intro.dur); introStep(0); }
 if (q) {
   const [x, y, z, yw, p] = q.split(',').map(Number); pos.set(x, y, z); yaw = yw; pitch = p; $('start').style.display = 'none';
   if (qs.get('use')) {
@@ -426,6 +519,10 @@ if (q) {
     keys.KeyW = false; document.title = 'PATH ' + log.join(' → ');
     $('cross').insertAdjacentHTML('afterend', `<div style="position:fixed;left:0;bottom:0;color:#fff;background:#000;font:13px monospace">${document.title}</div>`);
   } else move(0);
+  if (qs.get('ride') && cart) { // &ride=beach|pool 바로 출발, &skip=1 이면 곧바로 도착 상태로
+    startRide(qs.get('ride')); yaw = cart.rotation.y + Math.PI;
+    if (qs.get('skip')) while (ride) rideStep(.05);
+  }
 }
 </script>
 </body>
